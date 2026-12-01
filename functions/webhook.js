@@ -1,28 +1,29 @@
 export async function onRequestPost(context) {
-  const { request } = context;
+  const { request, env } = context;
 
   try {
-    const bodyText = await request.text();
-    console.log("===== WEBHOOK RECEBIDO DA FREEPAY =====");
-    console.log("Body:", bodyText);
+    const body = await request.text();
+    const evento = JSON.parse(body);
 
-    let payload;
-    try { payload = JSON.parse(bodyText); } catch (e) {}
-
-    if (payload) {
-        const status = payload?.data?.status || payload?.status;
-        if (status === "paid" || status === "approved" || status === "completed") {
-            console.log("✅ PAGAMENTO CONFIRMADO!");
-        }
+    // ⚠️ ATENÇÃO: Vá na aba "Formato dos Webhooks" na documentação da Koala
+    // e veja como eles avisam que o pagamento foi aprovado.
+    // Geralmente é algo como evento.status === 'PAID' ou evento.event === 'transaction.paid'
+    
+    if (evento.status === 'PAID' || evento.status === 'approved') {
+      
+      const idTransacao = evento.id || evento.transactionId;
+      const valorPago = evento.amount / 100;
+      
+      // 🚨 AQUI ENTRA A LÓGICA DO SEU BANCO DE DADOS
+      // Exemplo:
+      // await env.DB.prepare('UPDATE usuarios SET saldo = saldo + ? WHERE id = ?').bind(valorPago, evento.customer.id).run();
+      
+      console.log(`Pagamento aprovado: ${idTransacao} no valor de R$ ${valorPago}`);
     }
 
-    return new Response("OK", { status: 200 });
-  } catch (error) {
-    console.error("Erro no webhook:", error);
-    return new Response("OK", { status: 200 });
-  }
-}
+    return new Response('OK', { status: 200 });
 
-export async function onRequestGet() {
-  return new Response("Webhook InvestBroker ativo ✅", { status: 200 });
+  } catch (error) {
+    return new Response('Erro no Webhook', { status: 500 });
+  }
 }
