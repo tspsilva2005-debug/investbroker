@@ -5,18 +5,17 @@ export async function onRequestPost(context) {
     const body = await request.text();
     const evento = JSON.parse(body);
 
-    // ⚠️ ATENÇÃO: Vá na aba "Formato dos Webhooks" na documentação da Koala
-    // e veja como eles avisam que o pagamento foi aprovado.
-    // Geralmente é algo como evento.status === 'PAID' ou evento.event === 'transaction.paid'
+    // ⚠️ CLIQUE NA DOC EM "Formato dos Webhooks" para ver o JSON exato que eles enviam.
+    // Supondo que eles enviem um campo "status" ou "event":
     
-    if (evento.status === 'PAID' || evento.status === 'approved') {
+    if (evento.status === 'paid' || evento.status === 'approved' || evento.event === 'transaction.paid') {
       
-      const idTransacao = evento.id || evento.transactionId;
+      const idTransacao = evento.id;
       const valorPago = evento.amount / 100;
       
-      // 🚨 AQUI ENTRA A LÓGICA DO SEU BANCO DE DADOS
+      // 🚨 AQUI ENTRA A LÓGICA DO SEU BANCO DE DADOS (D1, Supabase, Firebase, etc)
       // Exemplo:
-      // await env.DB.prepare('UPDATE usuarios SET saldo = saldo + ? WHERE id = ?').bind(valorPago, evento.customer.id).run();
+      // await env.DB.prepare('UPDATE usuarios SET saldo = saldo + ? WHERE email = ?').bind(valorPago, evento.customer.email).run();
       
       console.log(`Pagamento aprovado: ${idTransacao} no valor de R$ ${valorPago}`);
     }
