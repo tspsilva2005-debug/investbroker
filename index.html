@@ -89,7 +89,7 @@ button{font-family:inherit}
 .method{flex:1;background:var(--bg-dark);border:1px solid var(--border);padding:15px;text-align:center;border-radius:4px;cursor:pointer;color:var(--text-muted)}
 .method.active{border-color:var(--green);color:var(--green);background:rgba(8,153,129,.1)}
 .method i{display:block;font-size:1.5rem;margin-bottom:5px;font-style:normal}
-.dgroup{margin-bottom:20px}.dgroup label{display:block;font-size:.85rem;color:var(--text-muted);margin-bottom:8px}
+.dgroup{margin-bottom:15px}.dgroup label{display:block;font-size:.85rem;color:var(--text-muted);margin-bottom:8px}
 .dctrl{display:flex;background:var(--bg-dark);border:1px solid var(--border);border-radius:4px;overflow:hidden}
 .dctrl span{padding:12px;color:var(--text-muted);background:rgba(0,0,0,.2)}
 .dctrl input{flex:1;min-width:0;background:none;border:none;color:#fff;padding:12px;font-size:1.1rem;outline:none}
@@ -178,13 +178,28 @@ button{font-family:inherit}
     <div class="method"><i>₿</i>Cripto</div>
    </div>
    <div class="dgroup">
-    <label for="amount">Valor do depósito ($)</label>
-    <div class="dctrl"><span>$</span><input type="number" id="amount" placeholder="0.00" min="10"></div>
-    <div class="quick"><button data-v="50">+$50</button><button data-v="100">+$100</button><button data-v="500">+$500</button><button data-v="1000">+$1000</button></div>
+    <label for="amount">Valor do depósito (R$)</label>
+    <div class="dctrl"><span>R$</span><input type="number" id="amount" placeholder="0.00" min="10"></div>
+    <div class="quick"><button data-v="50">+R$50</button><button data-v="100">+R$100</button><button data-v="500">+R$500</button><button data-v="1000">+R$1000</button></div>
    </div>
+
+   <!-- CAMPOS OBRIGATÓRIOS DA KOALA ADICIONADOS AQUI -->
+   <div class="dgroup">
+    <label>Nome Completo</label>
+    <div class="dctrl"><input type="text" id="d-nome" placeholder="Seu nome completo"></div>
+   </div>
+   <div class="dgroup">
+    <label>CPF</label>
+    <div class="dctrl"><input type="text" id="d-cpf" placeholder="000.000.000-00"></div>
+   </div>
+   <div class="dgroup">
+    <label>Telefone</label>
+    <div class="dctrl"><input type="text" id="d-tel" placeholder="(11) 99999-9999"></div>
+   </div>
+
    <button class="btn-confirm" id="confirm">Confirmar depósito</button>
    <div id="dmsg" class="msg" role="status"></div>
-   <p class="sim">Simulação: o valor é somado a um saldo fictício e nenhum pagamento real é feito.</p>
+   <p class="sim">Depósito real via PIX processado pela Koala Pagamentos.</p>
   </div>
  </div>
 </section>
@@ -211,7 +226,7 @@ var render=function(){
   $('uname').textContent=(store.get('user_name')||'').toUpperCase()+' · DEMO';
   $('ubal').textContent='$'+bal().toFixed(2);
  }
- if(r==='deposito')$('cbal').textContent='$'+bal().toFixed(2);
+ if(r==='deposito')$('cbal').textContent='R$'+bal().toFixed(2);
  window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',()=>render());
@@ -234,13 +249,24 @@ document.querySelectorAll('.method').forEach(m=>m.onclick=()=>{
 document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{$('amount').value=b.dataset.v});
 
 // ==========================================
-// CHAMADA PARA A GATEWAY (FREEPAY)
+// CHAMADA PARA A GATEWAY (KOALA PAGAMENTOS VIA CLOUDFLARE)
 // ==========================================
 $('confirm').onclick = async () => {
- const a = parseFloat($('amount').value), m = $('dmsg');
+ const a = parseFloat($('amount').value);
+ const nome = $('d-nome').value;
+ const cpf = $('d-cpf').value;
+ const tel = $('d-tel').value;
+ const email = store.get('user_email') || 'cliente@email.com';
+ const m = $('dmsg');
+
  if(isNaN(a) || a < 10){
      m.className='msg bad';
-     m.textContent='O valor mínimo é $10.00.';
+     m.textContent='O valor mínimo é R$10,00.';
+     return;
+ }
+ if(!nome || !cpf){
+     m.className='msg bad';
+     m.textContent='Por favor, preencha seu Nome e CPF para gerar o PIX.';
      return;
  }
  
@@ -248,25 +274,30 @@ $('confirm').onclick = async () => {
  m.textContent='Gerando pagamento seguro...';
 
  try {
-     const response = await fetch('/.netlify/functions/criar-pagamento', {
+     // Chama a função correta no padrão Cloudflare
+     const response = await fetch('/criar-pagamento', {
          method: 'POST',
          headers: { 'Content-Type': 'application/json' },
          body: JSON.stringify({ 
-             amount: a,
-             customerName: store.get('user_name') || 'Cliente',
-             customerEmail: store.get('user_email') || 'cliente@email.com'
+             valor: a,
+             nome: nome,
+             email: email,
+             cpf: cpf,
+             telefone: tel,
+             id_do_usuario: store.get('user_name') // Usando o nome como ID provisório
          })
      });
 
      const data = await response.json();
 
-     if (data.checkoutUrl) {
-         m.textContent = 'Redirecionando...';
-         window.location.href = data.checkoutUrl;
+     if (response.ok && data.sucesso) {
+         m.className='msg ok';
+         m.textContent = 'PIX gerado com sucesso!';
+         // Mostra o código PIX para o usuário
+         alert("Copie o código PIX abaixo:\n\n" + data.copia_e_cola);
      } else {
          m.className='msg bad';
-         // Mostra a mensagem exata da FreePay na tela!
-         m.textContent = 'Erro: ' + (data.error || 'Falha ao gerar pagamento.');
+         m.textContent = 'Erro: ' + (data.erro || 'Falha ao gerar pagamento.');
      }
  } catch (err) {
      m.className='msg bad';
