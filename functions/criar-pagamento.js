@@ -3,31 +3,42 @@ export async function onRequestPost(context) {
 
   try {
     const body = await request.json();
-    const { valor, nome, cpf, email } = body;
+    const { valor, nome, email, cpf, telefone } = body;
 
-    // 1. Montar o Basic Auth (PublicKey:SecretKey em Base64)
-    // O btoa() faz a conversão para Base64 no ambiente da Cloudflare
+    // 1. Autenticação Basic Auth
     const credenciais = `${env.KOALA_PUBLIC_KEY}:${env.KOALA_SECRET_KEY}`;
     const base64Auth = btoa(credenciais); 
 
-    // 2. Fazer a requisição para a Koala
+    // 2. Requisição para a Koala
     const respostaKoala = await fetch('https://api.koalapag.com/v1/payment-transaction/create', {
       method: 'POST',
       headers: {
         'Authorization': `Basic ${base64Auth}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'accept': 'application/json'
       },
       body: JSON.stringify({
-        // ⚠️ ATENÇÃO: Você precisa olhar na aba "Criar transação" da doc
-        // para ver os nomes EXATOS dos campos (ex: é "amount", "value", "price"?)
-        // Abaixo está um exemplo padrão do mercado:
-        amount: Math.round(valor * 100), // Convertendo para centavos
-        paymentMethod: 'pix', // Ou 'PIX'
+        payment_method: "pix",
+        amount: Math.round(valor * 100), // A Koala usa centavos. Ex: R$ 10,00 = 1000
+        postback_url: "https://SEU_DOMINIO.com/webhook", // <--- COLOQUE SEU DOMÍNIO AQUI
         customer: {
           name: nome,
-          document: cpf,
-          email: email
-        }
+          email: email,
+          document: {
+            type: "cpf", // ou "cnpj"
+            number: cpf.replace(/\D/g, '') // Remove pontos e traços do CPF
+          },
+          phone: telefone.replace(/\D/g, '') // Remove parênteses e traços
+        },
+        items: [
+          {
+            title: "Depósito de Saldo", // Nome do que o cliente está comprando
+            unit_price: Math.round(valor * 100), // Valor unitário em centavos
+            quantity: 1,
+            tangible: false,
+            external_ref: `dep_${Date.now()}` // Uma referência única (pode ser o ID do usuário)
+          }
+        ]
       })
     });
 
@@ -37,11 +48,13 @@ export async function onRequestPost(context) {
       return new Response(JSON.stringify({ erro: dados.message || 'Erro na Koala' }), { status: 400 });
     }
 
-    // 3. Retornar para o seu site (Confirme na doc o nome exato do campo do QR Code)
+    // 3. Retornar para o seu site
+    // ATENÇÃO: Clique na aba "Criar transação" na doc e veja o "Exemplo de Resposta" 
+    // para confirmar se o nome do campo do QR Code é "qr_code", "pix_qr_code" ou "emv".
     return new Response(JSON.stringify({
       sucesso: true,
-      qrcode: dados.qrCode || dados.qr_code, 
-      copiaECola: dados.pixCopiaECola || dados.emv || dados.copy_paste 
+      qrcode: dados.qr_code || dados.qrcode || dados.pix_qr_code, 
+      copiaECola: dados.emv || dados.pix_copia_e_cola 
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
   } catch (error) {
