@@ -17,7 +17,7 @@ export async function onRequestPost(context) {
     const payloadKoala = {
       payment_method: "pix",
       amount: Math.round(valor * 100), 
-      postback_url: "https://fbbed0df.investbrokerr.pages.dev/webhook", // SEU DOMÍNIO AQUI
+      postback_url: "https://fbbed0df.investbrokerr.pages.dev/webhook",
       customer: {
         name: nome,
         email: email,
@@ -45,15 +45,50 @@ export async function onRequestPost(context) {
 
     const dados = await respostaKoala.json();
 
+    // --- INÍCIO DA DEPURAÇÃO ---
+    // Isso vai aparecer no painel do Cloudflare (Workers & Pages -> Seu Projeto -> Logs)
+    console.log("========== RESPOSTA DA API KOALA ==========");
+    console.log(JSON.stringify(dados, null, 2));
+    console.log("===========================================");
+    // --- FIM DA DEPURAÇÃO ---
+
     if (!respostaKoala.ok) {
       return new Response(JSON.stringify({ 
         erro: `Koala: ${dados.message || JSON.stringify(dados)}` 
       }), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
 
+    // Tenta buscar o código PIX em todos os lugares possíveis
+    // Baseado no padrão comum de gateways de pagamento:
+    let codigoPix = 
+      dados.emv || 
+      dados.pix_copia_e_cola || 
+      dados.qr_code_text || 
+      dados.qr_code || 
+      (dados.pix && (dados.pix.emv || dados.pix.code || dados.pix.qr_code || dados.pix.payload)) || 
+      (dados.data && (dados.data.emv || dados.data.qr_code || dados.data.payload)) ||
+      (dados.transaction && (dados.transaction.pix_code || dados.transaction.qr_code));
+
+    // Se ainda não encontrou, tenta pegar o primeiro campo que pareça ser um código PIX (começa com 000201)
+    if (!codigoPix) {
+      const valores = Object.values(dados);
+      for (const val of valores) {
+        if (typeof val === 'string' && val.startsWith('000201')) {
+          codigoPix = val;
+          break;
+        }
+      }
+    }
+
+    if (!codigoPix) {
+       return new Response(JSON.stringify({ 
+        erro: "O gateway gerou a transação, mas o formato do código PIX não foi reconhecido pelo sistema. Verifique os logs." 
+      }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    }
+
     return new Response(JSON.stringify({
       sucesso: true,
-      copia_e_cola: dados.emv || dados.pix_copia_e_cola || dados.qr_code_text || dados.qr_code
+      copia_e_cola: codigoPix
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
   } catch (error) {
