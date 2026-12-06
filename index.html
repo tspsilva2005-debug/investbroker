@@ -399,4 +399,55 @@ function renderList(){
  if(tab==='o'){
   L.innerHTML=open.length?open.map(t=>'<div class="row"><div>'+A[t.i].n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · entrada '+fmtP(t.entry)+'</small></div><div style="text-align:right">$'+t.inv.toFixed(2)+'<small>'+fmtT(Math.max(0,Math.ceil((t.end-Date.now())/1000)))+'</small></div></div>').join(''):'<div class="empty2">Nenhuma operação aberta.</div>';
  }else{
-  L.innerHTML=done.length?done.map(t=>'<div class="row"><div>'+t.n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · $'+t
+  L.innerHTML=done.length?done.map(t=>'<div class="row"><div>'+t.n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · $'+t.inv.toFixed(2)+'</small></div><div class="'+(t.profit>0?'win':t.profit<0?'lose':'')+'" style="text-align:right">'+(t.profit>0?'+':'')+'$'+t.profit.toFixed(2)+'</div></div>').join(''):'<div class="empty2">Nenhuma operação encerrada ainda.</div>';
+ }
+}
+function place(dir){
+ const inv=parseFloat($('inv').value);
+ if(!(inv>=1))return say('Informe um investimento de pelo menos $1.');
+ if(inv>bal())return say('Saldo insuficiente. Adicione fundos fictícios em Depósito.');
+ setBal(bal()-inv);
+ open.push({i:cur,dir,inv,entry:A[cur].p,end:Date.now()+T[ti]*1000});
+ store.set('open',JSON.stringify(open));
+ say('Operação aberta em '+A[cur].n+'.','ok');renderList();
+}
+function tick(){
+ A.forEach(step);const now=Date.now();let changed=false;
+ open=open.filter(t=>{
+  if(now<t.end)return true;
+  const a=A[t.i],eq=a.p===t.entry,res=eq?0:((t.dir==='buy')===(a.p>t.entry)?1:-1);
+  const profit=res===1?t.inv*a.r/100:res===-1?-t.inv:0;
+  setBal(bal()+(res===-1?0:t.inv+profit));
+  done.unshift({n:a.n,dir:t.dir,inv:t.inv,profit});changed=true;
+  say(res===1?'Você ganhou $'+profit.toFixed(2)+' em '+a.n+'.':res===0?'Empate em '+a.n+': valor devolvido.':'Você perdeu $'+t.inv.toFixed(2)+' em '+a.n+'.',res===1?'ok':'bad');
+  return false;
+ });
+ if(changed){done=done.slice(0,30);store.set('done',JSON.stringify(done));store.set('open',JSON.stringify(open))}
+ if($('trade').classList.contains('on')){draw();renderList()}
+}
+function draw(){
+ const c=$('chart'),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;
+ if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+ const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+ const a=A[cur],cs=a.c;let lo=Math.min(...cs.map(k=>k.l)),hi=Math.max(...cs.map(k=>k.h));const pad=(hi-lo)*.15||a.p*.001;lo-=pad;hi+=pad;
+ const Y=v=>h-30-(h-60)*(v-lo)/(hi-lo),sp=(w-130)/cs.length,bw=Math.max(2,sp*.6);
+ cs.forEach((k,i)=>{const cx=60+sp*(i+.5),up=k.c>=k.o;x.fillStyle=x.strokeStyle=up?'#089981':'#f23645';x.lineWidth=1;x.beginPath();x.moveTo(cx,Y(k.h));x.lineTo(cx,Y(k.l));x.stroke();const t=Y(Math.max(k.o,k.c)),b=Y(Math.min(k.o,k.c));x.fillRect(cx-bw/2,t,bw,Math.max(1,b-t))});
+ open.filter(t=>t.i===cur).forEach(t=>{x.setLineDash([6,4]);x.lineWidth=1;x.strokeStyle=t.dir==='buy'?'#089981':'#f23645';x.beginPath();x.moveTo(0,Y(t.entry));x.lineTo(w,Y(t.entry));x.stroke()});
+ x.setLineDash([]);const y=Y(a.p);x.fillStyle='#2962ff';x.fillRect(w-68,y-9,66,18);x.fillStyle='#fff';x.font='11px sans-serif';x.fillText(fmtP(a.p),w-64,y+4);
+}
+document.querySelector('.assets').addEventListener('click',e=>{const el=e.target.closest('.asset');if(el){cur=+el.dataset.i;drawAssets();draw()}});
+$('tm').onclick=()=>{ti=Math.max(0,ti-1);$('time').value=fmtT(T[ti])};
+$('tp').onclick=()=>{ti=Math.min(T.length-1,ti+1);$('time').value=fmtT(T[ti])};
+$('im').onclick=()=>{$('inv').value=Math.max(1,(parseFloat($('inv').value)||0)-50);upPay()};
+$('ip').onclick=()=>{$('inv').value=(parseFloat($('inv').value)||0)+50;upPay()};
+$('inv').oninput=upPay;
+$('buy').onclick=()=>place('buy');$('sell').onclick=()=>place('sell');
+$('tab-o').onclick=()=>{tab='o';renderList()};$('tab-h').onclick=()=>{tab='h';renderList()};
+document.querySelector('.btn-wd').onclick=()=>say('Retirada indisponível: o saldo do simulador é fictício.');
+try{const o=JSON.parse(store.get('open')||'[]');if(o.length){setBal(bal()+o.reduce((s,t)=>s+t.inv,0));store.set('open','[]')}}catch(e){}
+drawAssets();renderList();setInterval(tick,700);window.addEventListener('resize',draw);
+const _render=render;render=function(){_render();if($('trade').classList.contains('on')){renderList();draw()}};
+render();
+</script>
+</body>
+</html>
