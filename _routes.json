@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/criar-pagamento", "/webhook"],
-  "exclude": []
+  "include": ["/*"],
+  "exclude": ["/index.html", "/*.html", "/*.css", "/*.js", "/*.png", "/*.jpg", "/*.svg"]
 }
