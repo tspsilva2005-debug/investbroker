@@ -96,11 +96,24 @@ button{font-family:inherit}
 .quick{display:flex;gap:10px;margin-top:10px}
 .quick button{flex:1;background:var(--bg-dark);border:1px solid var(--border);color:var(--text-main);padding:8px;border-radius:4px;cursor:pointer}
 .quick button:hover{border-color:var(--blue)}
-.btn-confirm{width:100%;padding:15px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:bold;font-size:1.1rem;cursor:pointer}
+.btn-confirm{width:100%;padding:15px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:bold;font-size:1.1rem;cursor:pointer;transition:0.2s}
 .btn-confirm:hover{background:#067a67}
+.btn-confirm:disabled{background:#555;cursor:not-allowed;color:#aaa}
 .msg{text-align:center;margin-top:15px;font-size:.9rem;min-height:1.2em}
 .msg.ok{color:var(--green)}.msg.bad{color:var(--red)}
 .sim{font-size:.75rem;color:var(--text-muted);text-align:center;margin-top:12px}
+
+/* ESTILOS DO MODAL PIX (NOVO) */
+.modal-overlay {display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9999;justify-content:center;align-items:center;padding:20px}
+.modal-box {background:var(--bg-panel);padding:20px;border-radius:8px;width:100%;max-width:400px;text-align:center;border:1px solid var(--border);box-shadow:0 10px 25px rgba(0,0,0,0.5)}
+.modal-box h3 {color:#fff;margin-bottom:10px;font-size:1.2rem}
+.modal-box p {color:var(--text-muted);font-size:0.9rem;margin-bottom:15px}
+.modal-box textarea {width:100%;height:80px;background:var(--bg-dark);border:1px solid var(--border);color:var(--text-main);padding:10px;border-radius:4px;resize:none;font-family:monospace;font-size:12px;margin-bottom:15px}
+.modal-box textarea:focus {outline:1px solid var(--green)}
+.btn-copy {width:100%;padding:12px;background:var(--green);color:#fff;border:none;border-radius:4px;font-weight:bold;cursor:pointer;margin-bottom:10px}
+.btn-copy:hover {background:#067a67}
+.btn-close-modal {background:transparent;color:var(--red);border:1px solid var(--red);padding:8px 15px;border-radius:4px;cursor:pointer;width:100%}
+.btn-close-modal:hover {background:rgba(242,54,69,0.1)}
 </style>
 </head>
 <body>
@@ -190,11 +203,11 @@ button{font-family:inherit}
    </div>
    <div class="dgroup">
     <label>CPF</label>
-    <div class="dctrl"><input type="text" id="d-cpf" placeholder="000.000.000-00"></div>
+    <div class="dctrl"><input type="text" id="d-cpf" placeholder="000.000.000-00" maxlength="14"></div>
    </div>
    <div class="dgroup">
     <label>Telefone</label>
-    <div class="dctrl"><input type="text" id="d-tel" placeholder="(11) 99999-9999"></div>
+    <div class="dctrl"><input type="text" id="d-tel" placeholder="(11) 99999-9999" maxlength="15"></div>
    </div>
 
    <button class="btn-confirm" id="confirm">Confirmar depósito</button>
@@ -203,6 +216,17 @@ button{font-family:inherit}
   </div>
  </div>
 </section>
+
+<!-- MODAL DO PIX (NOVO) -->
+<div id="pix-modal" class="modal-overlay">
+  <div class="modal-box">
+    <h3>Pagamento PIX Gerado</h3>
+    <p>Escaneie o QR Code no app do seu banco ou copie o código abaixo:</p>
+    <textarea id="pix-code" readonly placeholder="Código PIX aparecerá aqui..."></textarea>
+    <button class="btn-copy" id="btn-copy-pix">Copiar Código PIX</button>
+    <button class="btn-close-modal" onclick="document.getElementById('pix-modal').style.display='none'">Fechar</button>
+  </div>
+</div>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -253,25 +277,40 @@ document.querySelectorAll('.quick button').forEach(b=>b.onclick=()=>{$('amount')
 // ==========================================
 $('confirm').onclick = async () => {
  const a = parseFloat($('amount').value);
- const nome = $('d-nome').value;
- const cpf = $('d-cpf').value;
- const tel = $('d-tel').value;
+ const nome = $('d-nome').value.trim();
+ const cpf = $('d-cpf').value.trim();
+ const tel = $('d-tel').value.trim();
  const email = store.get('user_email') || 'cliente@email.com';
  const m = $('dmsg');
+ const btn = $('confirm');
 
+ // Validações básicas no Front-end
  if(isNaN(a) || a < 10){
      m.className='msg bad';
      m.textContent='O valor mínimo é R$10,00.';
      return;
  }
- if(!nome || !cpf){
+ if(nome.length < 3){
      m.className='msg bad';
-     m.textContent='Por favor, preencha seu Nome e CPF para gerar o PIX.';
+     m.textContent='Por favor, digite seu Nome Completo.';
+     return;
+ }
+ if(cpf.length < 11){ // Validação simples de tamanho de CPF
+     m.className='msg bad';
+     m.textContent='Por favor, digite um CPF válido (apenas números).';
+     return;
+ }
+ if(tel.length < 10){
+     m.className='msg bad';
+     m.textContent='Por favor, digite um Telefone válido com DDD.';
      return;
  }
  
+ // Prepara o botão para o estado de carregamento
+ btn.disabled = true;
+ btn.textContent = 'Gerando pagamento seguro...';
  m.className='msg ok';
- m.textContent='Gerando pagamento seguro...';
+ m.textContent='Aguarde...';
 
  try {
      // Chama a função correta no padrão Cloudflare
@@ -282,28 +321,61 @@ $('confirm').onclick = async () => {
              valor: a,
              nome: nome,
              email: email,
-             cpf: cpf,
-             telefone: tel,
-             id_do_usuario: store.get('user_name') // Usando o nome como ID provisório
+             cpf: cpf.replace(/\D/g, ''), // Remove pontuação do CPF
+             telefone: tel.replace(/\D/g, ''), // Remove pontuação
+             id_do_usuario: store.get('user_name') 
          })
      });
 
+     // Verifica se a resposta é OK e converte para JSON
+     if (!response.ok) {
+         throw new Error(`Erro no servidor: ${response.status}`);
+     }
+     
      const data = await response.json();
 
-     if (response.ok && data.sucesso) {
+     // VALIDAÇÃO CRUCIAL: Verifica se o código PIX realmente existe na resposta
+     if (data.sucesso && data.copia_e_cola && data.copia_e_cola !== 'undefined') {
          m.className='msg ok';
          m.textContent = 'PIX gerado com sucesso!';
-         // Mostra o código PIX para o usuário
-         alert("Copie o código PIX abaixo:\n\n" + data.copia_e_cola);
+         
+         // Abre o Modal customizado em vez do alert() feio
+         $('pix-code').value = data.copia_e_cola;
+         $('pix-modal').style.display = 'flex';
+         
      } else {
+         // Se a API retornou sucesso mas o código está indefinido (o erro da sua imagem)
          m.className='msg bad';
-         m.textContent = 'Erro: ' + (data.erro || 'Falha ao gerar pagamento.');
+         m.textContent = 'Erro: O gateway não retornou o código PIX. Verifique os dados e tente novamente.';
+         console.error("Resposta da API inválida:", data);
      }
  } catch (err) {
      m.className='msg bad';
-     m.textContent = 'Erro de conexão com o servidor.';
-     console.error(err);
+     m.textContent = 'Erro de conexão com o servidor. Tente novamente mais tarde.';
+     console.error("Falha no fetch:", err);
+ } finally {
+     // Restaura o botão independente de erro ou sucesso
+     btn.disabled = false;
+     btn.textContent = 'Confirmar depósito';
  }
+};
+
+// Lógica do botão de copiar PIX no Modal
+$('btn-copy-pix').onclick = () => {
+    const code = $('pix-code').value;
+    if(!code) return;
+    
+    navigator.clipboard.writeText(code).then(() => {
+        const btn = $('btn-copy-pix');
+        btn.textContent = 'Copiado com sucesso! ✅';
+        btn.style.background = '#067a67';
+        setTimeout(() => {
+            btn.textContent = 'Copiar Código PIX';
+            btn.style.background = 'var(--green)';
+        }, 3000);
+    }).catch(err => {
+        alert("Falha ao copiar. Por favor, selecione o texto manualmente.");
+    });
 };
 
 const A=[['🇪🇺 EUR/CHF',0.96,35],['🇺🇸 USD/BTC',68000,93],['🇺🇸 USD/PHP',58,93],['🇺🇸 USD/PKR',278,93],['🇳🇿 NZD/CAD',0.82,92],['🇺🇸 USD/IDR (OTC)',17835.05,87]].map(([n,p,r])=>({n,p,r,h:[p]}));
@@ -327,55 +399,4 @@ function renderList(){
  if(tab==='o'){
   L.innerHTML=open.length?open.map(t=>'<div class="row"><div>'+A[t.i].n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · entrada '+fmtP(t.entry)+'</small></div><div style="text-align:right">$'+t.inv.toFixed(2)+'<small>'+fmtT(Math.max(0,Math.ceil((t.end-Date.now())/1000)))+'</small></div></div>').join(''):'<div class="empty2">Nenhuma operação aberta.</div>';
  }else{
-  L.innerHTML=done.length?done.map(t=>'<div class="row"><div>'+t.n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · $'+t.inv.toFixed(2)+'</small></div><div class="'+(t.profit>0?'win':t.profit<0?'lose':'')+'" style="text-align:right">'+(t.profit>0?'+':'')+'$'+t.profit.toFixed(2)+'</div></div>').join(''):'<div class="empty2">Nenhuma operação encerrada ainda.</div>';
- }
-}
-function place(dir){
- const inv=parseFloat($('inv').value);
- if(!(inv>=1))return say('Informe um investimento de pelo menos $1.');
- if(inv>bal())return say('Saldo insuficiente. Adicione fundos fictícios em Depósito.');
- setBal(bal()-inv);
- open.push({i:cur,dir,inv,entry:A[cur].p,end:Date.now()+T[ti]*1000});
- store.set('open',JSON.stringify(open));
- say('Operação aberta em '+A[cur].n+'.','ok');renderList();
-}
-function tick(){
- A.forEach(step);const now=Date.now();let changed=false;
- open=open.filter(t=>{
-  if(now<t.end)return true;
-  const a=A[t.i],eq=a.p===t.entry,res=eq?0:((t.dir==='buy')===(a.p>t.entry)?1:-1);
-  const profit=res===1?t.inv*a.r/100:res===-1?-t.inv:0;
-  setBal(bal()+(res===-1?0:t.inv+profit));
-  done.unshift({n:a.n,dir:t.dir,inv:t.inv,profit});changed=true;
-  say(res===1?'Você ganhou $'+profit.toFixed(2)+' em '+a.n+'.':res===0?'Empate em '+a.n+': valor devolvido.':'Você perdeu $'+t.inv.toFixed(2)+' em '+a.n+'.',res===1?'ok':'bad');
-  return false;
- });
- if(changed){done=done.slice(0,30);store.set('done',JSON.stringify(done));store.set('open',JSON.stringify(open))}
- if($('trade').classList.contains('on')){draw();renderList()}
-}
-function draw(){
- const c=$('chart'),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w)return;
- if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
- const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
- const a=A[cur],cs=a.c;let lo=Math.min(...cs.map(k=>k.l)),hi=Math.max(...cs.map(k=>k.h));const pad=(hi-lo)*.15||a.p*.001;lo-=pad;hi+=pad;
- const Y=v=>h-30-(h-60)*(v-lo)/(hi-lo),sp=(w-130)/cs.length,bw=Math.max(2,sp*.6);
- cs.forEach((k,i)=>{const cx=60+sp*(i+.5),up=k.c>=k.o;x.fillStyle=x.strokeStyle=up?'#089981':'#f23645';x.lineWidth=1;x.beginPath();x.moveTo(cx,Y(k.h));x.lineTo(cx,Y(k.l));x.stroke();const t=Y(Math.max(k.o,k.c)),b=Y(Math.min(k.o,k.c));x.fillRect(cx-bw/2,t,bw,Math.max(1,b-t))});
- open.filter(t=>t.i===cur).forEach(t=>{x.setLineDash([6,4]);x.lineWidth=1;x.strokeStyle=t.dir==='buy'?'#089981':'#f23645';x.beginPath();x.moveTo(0,Y(t.entry));x.lineTo(w,Y(t.entry));x.stroke()});
- x.setLineDash([]);const y=Y(a.p);x.fillStyle='#2962ff';x.fillRect(w-68,y-9,66,18);x.fillStyle='#fff';x.font='11px sans-serif';x.fillText(fmtP(a.p),w-64,y+4);
-}
-document.querySelector('.assets').addEventListener('click',e=>{const el=e.target.closest('.asset');if(el){cur=+el.dataset.i;drawAssets();draw()}});
-$('tm').onclick=()=>{ti=Math.max(0,ti-1);$('time').value=fmtT(T[ti])};
-$('tp').onclick=()=>{ti=Math.min(T.length-1,ti+1);$('time').value=fmtT(T[ti])};
-$('im').onclick=()=>{$('inv').value=Math.max(1,(parseFloat($('inv').value)||0)-50);upPay()};
-$('ip').onclick=()=>{$('inv').value=(parseFloat($('inv').value)||0)+50;upPay()};
-$('inv').oninput=upPay;
-$('buy').onclick=()=>place('buy');$('sell').onclick=()=>place('sell');
-$('tab-o').onclick=()=>{tab='o';renderList()};$('tab-h').onclick=()=>{tab='h';renderList()};
-document.querySelector('.btn-wd').onclick=()=>say('Retirada indisponível: o saldo do simulador é fictício.');
-try{const o=JSON.parse(store.get('open')||'[]');if(o.length){setBal(bal()+o.reduce((s,t)=>s+t.inv,0));store.set('open','[]')}}catch(e){}
-drawAssets();renderList();setInterval(tick,700);window.addEventListener('resize',draw);
-const _render=render;render=function(){_render();if($('trade').classList.contains('on')){renderList();draw()}};
-render();
-</script>
-</body>
-</html>
+  L.innerHTML=done.length?done.map(t=>'<div class="row"><div>'+t.n+'<small>'+(t.dir==='buy'?'⬆️ Compra':'⬇️ Venda')+' · $'+t
