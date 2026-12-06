@@ -11,13 +11,21 @@ export async function onRequestPost(context) {
       });
     }
 
+    // Verifica se as variáveis de ambiente estão presentes
+    if (!env.KOALA_PUBLIC_KEY || !env.KOALA_SECRET_KEY) {
+        return new Response(JSON.stringify({ erro: 'Chaves da API não configuradas no servidor.' }), { 
+            status: 500, headers: { 'Content-Type': 'application/json' } 
+        });
+    }
+
     const credenciais = `${env.KOALA_PUBLIC_KEY}:${env.KOALA_SECRET_KEY}`;
     const base64Auth = btoa(credenciais); 
 
     const payloadKoala = {
       payment_method: "pix",
       amount: Math.round(valor * 100), 
-      postback_url: "https://fbbed0df.investbrokerr.pages.dev/webhook",
+      // CORREÇÃO AQUI: URL do seu domínio de produção
+      postback_url: "https://investbrokerr.pages.dev/webhook", 
       customer: {
         name: nome,
         email: email,
@@ -45,12 +53,10 @@ export async function onRequestPost(context) {
 
     const dados = await respostaKoala.json();
 
-    // --- INÍCIO DA DEPURAÇÃO ---
-    // Isso vai aparecer no painel do Cloudflare (Workers & Pages -> Seu Projeto -> Logs)
+    // Log para depuração
     console.log("========== RESPOSTA DA API KOALA ==========");
     console.log(JSON.stringify(dados, null, 2));
     console.log("===========================================");
-    // --- FIM DA DEPURAÇÃO ---
 
     if (!respostaKoala.ok) {
       return new Response(JSON.stringify({ 
@@ -58,31 +64,34 @@ export async function onRequestPost(context) {
       }), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
 
-    // Tenta buscar o código PIX em todos os lugares possíveis
-    // Baseado no padrão comum de gateways de pagamento:
+    // Busca profunda pelo código PIX na resposta
     let codigoPix = 
       dados.emv || 
       dados.pix_copia_e_cola || 
       dados.qr_code_text || 
       dados.qr_code || 
-      (dados.pix && (dados.pix.emv || dados.pix.code || dados.pix.qr_code || dados.pix.payload)) || 
-      (dados.data && (dados.data.emv || dados.data.qr_code || dados.data.payload)) ||
-      (dados.transaction && (dados.transaction.pix_code || dados.transaction.qr_code));
+      (dados.pix && (dados.pix.emv || dados.pix.code || dados.pix.qr_code || dados.pix.payload || dados.pix.copia_e_cola)) || 
+      (dados.data && (dados.data.emv || dados.data.qr_code || dados.data.payload || dados.data.copia_e_cola)) ||
+      (dados.transaction && (dados.transaction.pix_code || dados.transaction.qr_code || dados.transaction.emv));
 
-    // Se ainda não encontrou, tenta pegar o primeiro campo que pareça ser um código PIX (começa com 000201)
+    // Varredura profunda: tenta achar qualquer string que comece com "000201"
     if (!codigoPix) {
-      const valores = Object.values(dados);
-      for (const val of valores) {
-        if (typeof val === 'string' && val.startsWith('000201')) {
-          codigoPix = val;
-          break;
+      const buscarCodigo = (obj) => {
+        for (let key in obj) {
+          if (typeof obj[key] === 'string' && obj[key].startsWith('000201')) return obj[key];
+          if (typeof obj[key] === 'object' && obj[key] !== null) {
+            const result = buscarCodigo(obj[key]);
+            if (result) return result;
+          }
         }
-      }
+        return null;
+      };
+      codigoPix = buscarCodigo(dados);
     }
 
     if (!codigoPix) {
        return new Response(JSON.stringify({ 
-        erro: "O gateway gerou a transação, mas o formato do código PIX não foi reconhecido pelo sistema. Verifique os logs." 
+        erro: "O gateway gerou a transação, mas não encontramos o código PIX na resposta. Verifique os logs." 
       }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -92,6 +101,9 @@ export async function onRequestPost(context) {
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
   } catch (error) {
+    // Log do erro para o painel do Cloudflare
+    console.error("Erro na Function:", error.message);
+    
     return new Response(JSON.stringify({ erro: `Servidor: ${error.message}` }), { 
       status: 500, headers: { 'Content-Type': 'application/json' } 
     });
