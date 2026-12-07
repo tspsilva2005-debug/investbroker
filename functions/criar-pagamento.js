@@ -11,6 +11,37 @@ export async function onRequestPost(context) {
       });
     }
 
+    // --- VALIDAÇÃO DE CPF ---
+    // Remove caracteres não numéricos
+    const cpfLimpo = String(cpf).replace(/\D/g, '');
+    
+    // Função para validar CPF (evita erro 400 do gateway por CPF inválido)
+    const validarCPF = (strCPF) => {
+        if (strCPF.length !== 11) return false;
+        let soma = 0;
+        let resto;
+        if (/^(\d)\1{10}$/.test(strCPF)) return false; // Rejeita CPFs como 111.111.111-11
+        
+        for (let i = 1; i <= 9; i++) soma = soma + parseInt(strCPF.substring(i-1, i)) * (11 - i);
+        resto = (soma * 10) % 11;
+        if ((resto == 10) || (resto == 11)) resto = 0;
+        if (resto != parseInt(strCPF.substring(9, 10))) return false;
+        
+        soma = 0;
+        for (let i = 1; i <= 10; i++) soma = soma + parseInt(strCPF.substring(i-1, i)) * (12 - i);
+        resto = (soma * 10) % 11;
+        if ((resto == 10) || (resto == 11)) resto = 0;
+        if (resto != parseInt(strCPF.substring(10, 11))) return false;
+        
+        return true;
+    };
+
+    if (!validarCPF(cpfLimpo)) {
+        return new Response(JSON.stringify({ 
+            erro: 'O CPF informado é inválido. Verifique os números.' 
+        }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }
+
     // Verifica se as variáveis de ambiente estão presentes
     if (!env.KOALA_PUBLIC_KEY || !env.KOALA_SECRET_KEY) {
         return new Response(JSON.stringify({ erro: 'Chaves da API não configuradas no servidor.' }), { 
@@ -21,16 +52,24 @@ export async function onRequestPost(context) {
     const credenciais = `${env.KOALA_PUBLIC_KEY}:${env.KOALA_SECRET_KEY}`;
     const base64Auth = btoa(credenciais); 
 
+    // --- FORMATAÇÃO DO TELEFONE ---
+    // Adiciona o +55 se não existir para evitar erro do gateway
+    let telefoneFormatado = String(telefone || "").replace(/\D/g, '');
+    if (telefoneFormatado.length >= 10 && telefoneFormatado.length <= 11) {
+        telefoneFormatado = `+55${telefoneFormatado}`;
+    } else {
+        telefoneFormatado = "+5511999999999"; // Fallback
+    }
+
     const payloadKoala = {
       payment_method: "pix",
       amount: Math.round(valor * 100), 
-      // CORREÇÃO AQUI: URL do seu domínio de produção
       postback_url: "https://investbrokerr.pages.dev/webhook", 
       customer: {
-        name: nome,
+        name: nome.trim(), // Remove espaços extras
         email: email,
-        document: { type: "cpf", number: String(cpf).replace(/\D/g, '') },
-        phone: telefone ? String(telefone).replace(/\D/g, '') : "11999999999"
+        document: { type: "cpf", number: cpfLimpo },
+        phone: telefoneFormatado
       },
       items: [{
         title: "Depósito de Saldo",
@@ -101,9 +140,7 @@ export async function onRequestPost(context) {
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
   } catch (error) {
-    // Log do erro para o painel do Cloudflare
     console.error("Erro na Function:", error.message);
-    
     return new Response(JSON.stringify({ erro: `Servidor: ${error.message}` }), { 
       status: 500, headers: { 'Content-Type': 'application/json' } 
     });
