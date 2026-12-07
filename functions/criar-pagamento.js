@@ -5,22 +5,20 @@ export async function onRequestPost(context) {
     const body = await request.json();
     const { valor, nome, email, cpf, telefone, id_do_usuario } = body;
 
-    if (!valor || !nome || !email || !cpf) {
-      return new Response(JSON.stringify({ erro: 'Faltam dados obrigatórios.' }), { 
+    if (!valor || !nome || !cpf) {
+      return new Response(JSON.stringify({ erro: 'Faltam dados obrigatórios (Valor, Nome ou CPF).' }), { 
         status: 400, headers: { 'Content-Type': 'application/json' } 
       });
     }
 
     // --- VALIDAÇÃO DE CPF ---
-    // Remove caracteres não numéricos
     const cpfLimpo = String(cpf).replace(/\D/g, '');
     
-    // Função para validar CPF (evita erro 400 do gateway por CPF inválido)
     const validarCPF = (strCPF) => {
         if (strCPF.length !== 11) return false;
         let soma = 0;
         let resto;
-        if (/^(\d)\1{10}$/.test(strCPF)) return false; // Rejeita CPFs como 111.111.111-11
+        if (/^(\d)\1{10}$/.test(strCPF)) return false;
         
         for (let i = 1; i <= 9; i++) soma = soma + parseInt(strCPF.substring(i-1, i)) * (11 - i);
         resto = (soma * 10) % 11;
@@ -52,8 +50,14 @@ export async function onRequestPost(context) {
     const credenciais = `${env.KOALA_PUBLIC_KEY}:${env.KOALA_SECRET_KEY}`;
     const base64Auth = btoa(credenciais); 
 
+    // --- CORREÇÃO DO E-MAIL (CAUSA DO ERRO 400 ANTERIOR) ---
+    let emailFormatado = String(email || "").trim();
+    // Se o e-mail for vazio, não tiver @, ou for o padrão quebrado, usa um válido.
+    if (!emailFormatado || !emailFormatado.includes('@') || emailFormatado === 'cliente@email.com') {
+        emailFormatado = 'cliente.teste@investbroker.com'; // E-mail válido forçado
+    }
+
     // --- FORMATAÇÃO DO TELEFONE ---
-    // Adiciona o +55 se não existir para evitar erro do gateway
     let telefoneFormatado = String(telefone || "").replace(/\D/g, '');
     if (telefoneFormatado.length >= 10 && telefoneFormatado.length <= 11) {
         telefoneFormatado = `+55${telefoneFormatado}`;
@@ -66,8 +70,8 @@ export async function onRequestPost(context) {
       amount: Math.round(valor * 100), 
       postback_url: "https://investbrokerr.pages.dev/webhook", 
       customer: {
-        name: nome.trim(), // Remove espaços extras
-        email: email,
+        name: nome.trim(), 
+        email: emailFormatado, // Enviando o e-mail garantido
         document: { type: "cpf", number: cpfLimpo },
         phone: telefoneFormatado
       },
@@ -76,9 +80,12 @@ export async function onRequestPost(context) {
         unit_price: Math.round(valor * 100),
         quantity: 1,
         tangible: false,
-        external_ref: id_do_usuario || email 
+        external_ref: id_do_usuario || emailFormatado 
       }]
     };
+
+    // Log do que está sendo enviado (para conferência)
+    console.log("PAYLOAD ENVIADO AO KOALA:", JSON.stringify(payloadKoala));
 
     const respostaKoala = await fetch('https://api.koalapag.com/v1/payment-transaction/create', {
       method: 'POST',
@@ -92,14 +99,19 @@ export async function onRequestPost(context) {
 
     const dados = await respostaKoala.json();
 
-    // Log para depuração
+    // Log da resposta
     console.log("========== RESPOSTA DA API KOALA ==========");
     console.log(JSON.stringify(dados, null, 2));
     console.log("===========================================");
 
     if (!respostaKoala.ok) {
+        // Tenta extrair a mensagem de erro específica da Koala
+        let msgErro = dados.message;
+        if (dados.error_messages && dados.error_messages.length > 0) {
+            msgErro = dados.error_messages[0].message;
+        }
       return new Response(JSON.stringify({ 
-        erro: `Koala: ${dados.message || JSON.stringify(dados)}` 
+        erro: `Gateway: ${msgErro || JSON.stringify(dados)}` 
       }), { status: 400, headers: { 'Content-Type': 'application/json' } });
     }
 
@@ -113,7 +125,6 @@ export async function onRequestPost(context) {
       (dados.data && (dados.data.emv || dados.data.qr_code || dados.data.payload || dados.data.copia_e_cola)) ||
       (dados.transaction && (dados.transaction.pix_code || dados.transaction.qr_code || dados.transaction.emv));
 
-    // Varredura profunda: tenta achar qualquer string que comece com "000201"
     if (!codigoPix) {
       const buscarCodigo = (obj) => {
         for (let key in obj) {
@@ -130,7 +141,7 @@ export async function onRequestPost(context) {
 
     if (!codigoPix) {
        return new Response(JSON.stringify({ 
-        erro: "O gateway gerou a transação, mas não encontramos o código PIX na resposta. Verifique os logs." 
+        erro: "O gateway gerou a transação, mas não encontramos o código PIX na resposta." 
       }), { status: 500, headers: { 'Content-Type': 'application/json' } });
     }
 
