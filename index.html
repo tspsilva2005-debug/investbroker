@@ -103,7 +103,7 @@ button{font-family:inherit}
 .msg.ok{color:var(--green)}.msg.bad{color:var(--red)}
 .sim{font-size:.75rem;color:var(--text-muted);text-align:center;margin-top:12px}
 
-/* ESTILOS DO MODAL PIX (NOVO) */
+/* ESTILOS DO MODAL PIX */
 .modal-overlay {display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9999;justify-content:center;align-items:center;padding:20px}
 .modal-box {background:var(--bg-panel);padding:20px;border-radius:8px;width:100%;max-width:400px;text-align:center;border:1px solid var(--border);box-shadow:0 10px 25px rgba(0,0,0,0.5)}
 .modal-box h3 {color:#fff;margin-bottom:10px;font-size:1.2rem}
@@ -196,7 +196,7 @@ button{font-family:inherit}
     <div class="quick"><button data-v="50">+R$50</button><button data-v="100">+R$100</button><button data-v="500">+R$500</button><button data-v="1000">+R$1000</button></div>
    </div>
 
-   <!-- CAMPOS OBRIGATÓRIOS DA KOALA ADICIONADOS AQUI -->
+   <!-- CAMPOS OBRIGATÓRIOS DA KOALA -->
    <div class="dgroup">
     <label>Nome Completo</label>
     <div class="dctrl"><input type="text" id="d-nome" placeholder="Seu nome completo"></div>
@@ -217,7 +217,7 @@ button{font-family:inherit}
  </div>
 </section>
 
-<!-- MODAL DO PIX (NOVO) -->
+<!-- MODAL DO PIX -->
 <div id="pix-modal" class="modal-overlay">
   <div class="modal-box">
     <h3>Pagamento PIX Gerado</h3>
@@ -280,7 +280,13 @@ $('confirm').onclick = async () => {
  const nome = $('d-nome').value.trim();
  const cpf = $('d-cpf').value.trim();
  const tel = $('d-tel').value.trim();
- const email = store.get('user_email') || 'cliente@email.com';
+ 
+ // CORREÇÃO DO E-MAIL AQUI
+ let email = store.get('user_email');
+ if (!email || !email.includes('@') || email === 'cliente@email.com') {
+     email = 'cliente.teste@investbroker.com'; // Fallback seguro para o Koala aceitar
+ }
+
  const m = $('dmsg');
  const btn = $('confirm');
 
@@ -295,7 +301,7 @@ $('confirm').onclick = async () => {
      m.textContent='Por favor, digite seu Nome Completo.';
      return;
  }
- if(cpf.length < 11){ // Validação simples de tamanho de CPF
+ if(cpf.length < 11){ 
      m.className='msg bad';
      m.textContent='Por favor, digite um CPF válido (apenas números).';
      return;
@@ -306,45 +312,39 @@ $('confirm').onclick = async () => {
      return;
  }
  
- // Prepara o botão para o estado de carregamento
  btn.disabled = true;
  btn.textContent = 'Gerando pagamento seguro...';
  m.className='msg ok';
  m.textContent='Aguarde...';
 
  try {
-     // Chama a função correta no padrão Cloudflare
      const response = await fetch('/criar-pagamento', {
          method: 'POST',
          headers: { 'Content-Type': 'application/json' },
          body: JSON.stringify({ 
              valor: a,
              nome: nome,
-             email: email,
-             cpf: cpf.replace(/\D/g, ''), // Remove pontuação do CPF
-             telefone: tel.replace(/\D/g, ''), // Remove pontuação
+             email: email, // Enviando o e-mail garantido
+             cpf: cpf.replace(/\D/g, ''), 
+             telefone: tel.replace(/\D/g, ''), 
              id_do_usuario: store.get('user_name') 
          })
      });
 
-     // Verifica se a resposta é OK e converte para JSON
      if (!response.ok) {
          throw new Error(`Erro no servidor: ${response.status}`);
      }
      
      const data = await response.json();
 
-     // VALIDAÇÃO CRUCIAL: Verifica se o código PIX realmente existe na resposta
      if (data.sucesso && data.copia_e_cola && data.copia_e_cola !== 'undefined') {
          m.className='msg ok';
          m.textContent = 'PIX gerado com sucesso!';
          
-         // Abre o Modal customizado em vez do alert() feio
          $('pix-code').value = data.copia_e_cola;
          $('pix-modal').style.display = 'flex';
          
      } else {
-         // Se a API retornou sucesso mas o código está indefinido (o erro da sua imagem)
          m.className='msg bad';
          m.textContent = 'Erro: O gateway não retornou o código PIX. Verifique os dados e tente novamente.';
          console.error("Resposta da API inválida:", data);
@@ -354,7 +354,6 @@ $('confirm').onclick = async () => {
      m.textContent = 'Erro de conexão com o servidor. Tente novamente mais tarde.';
      console.error("Falha no fetch:", err);
  } finally {
-     // Restaura o botão independente de erro ou sucesso
      btn.disabled = false;
      btn.textContent = 'Confirmar depósito';
  }
